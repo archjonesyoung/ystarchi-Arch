@@ -134,3 +134,63 @@ export interface GoogleCalendarEvent {
   }>;
   category?: 'meeting' | 'inspection' | 'review' | 'deadline' | 'internal' | 'other';
 }
+
+export type ProjectCategory = '住宅新建' | '商業辦公' | '公共工程' | '景觀規劃' | '室內裝修' | '都更危老';
+export type ProjectStage = '概念方案' | '執照請領' | '細部設計' | '施工監造' | '完工結案';
+
+export interface Project {
+  id: string; // e.g. PRJ-2026-01
+  name: string; // 專案名稱
+  code: string; // 專案代碼
+  category: ProjectCategory;
+  stage: ProjectStage;
+  client: string; // 業主名稱
+  location: string; // 基地位置
+  leadId: number; // 專案負責建築師/主管 ID
+  memberIds: number[]; // 專案團隊成員 ID 清單
+  startDate: string; // YYYY-MM-DD
+  deadline: string; // YYYY-MM-DD
+  progress: number; // 0 - 100
+  color: string; // 專案代表色 (Hex/Tailwind class)
+  description?: string;
+}
+
+export type KanbanColumnId = 'backlog' | 'todo' | 'in_progress' | 'review' | 'done';
+
+export type KanbanPriority = 'urgent' | 'high' | 'medium' | 'low';
+
+export type ArchitectureTaskStage = 
+  | '方案設計'
+  | '法規檢討'
+  | '3D渲染/模型'
+  | '結構機電整合'
+  | '請照圖說'
+  | '施工圖繪製'
+  | '預算標單'
+  | '現勘監造'
+  | '業主簡報';
+
+export interface SubTask {
+  id: string;
+  title: string;
+  completed: boolean;
+}
+
+export interface KanbanTask {
+  id: string; // e.g. TSK-101
+  projectId: string; // 所屬專案 ID
+  title: string;
+  description: string;
+  status: KanbanColumnId;
+  priority: KanbanPriority;
+  stageTag: ArchitectureTaskStage;
+  assigneeId: number; // 負責同仁 ID
+  startDate?: string;
+  dueDate: string; // YYYY-MM-DD
+  estimatedHours: number;
+  spentHours: number;
+  subtasks: SubTask[];
+  createdAt: string;
+  completedAt?: string;
+}
+

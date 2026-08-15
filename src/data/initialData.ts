@@ -1,4 +1,4 @@
-import { Employee, AttendanceRecord, LeaveRequest, OvertimeRequest, RestaurantOption, GroupOrderItem } from '../types';
+import { Employee, AttendanceRecord, LeaveRequest, OvertimeRequest, RestaurantOption, GroupOrderItem, Project, KanbanTask } from '../types';
 
 export const EMPLOYEES: Employee[] = [
   {
@@ -499,3 +499,299 @@ export function getHistoricalAttendanceRecords(): AttendanceRecord[] {
 
   return records;
 }
+
+export const INITIAL_PROJECTS: Project[] = [
+  {
+    id: 'PRJ-2026-01',
+    code: 'ZB-2026-A',
+    name: '竹北光明段精品住宅新建工程',
+    category: '住宅新建',
+    stage: '執照請領',
+    client: '豐邑建設股份有限公司',
+    location: '新竹縣竹北市光明六路東二段',
+    leadId: 2, // 林柏宇
+    memberIds: [1, 2, 4, 6],
+    startDate: '2026-03-01',
+    deadline: '2026-11-30',
+    progress: 68,
+    color: '#f59e0b', // amber
+    description: '地上 15 層、地下 3 層之集合住宅新建工程，總樓地板面積約 4,200 坪，注重現代極簡外觀與智慧綠建築標章取得。'
+  },
+  {
+    id: 'PRJ-2026-02',
+    code: 'HC-2026-B',
+    name: '新竹高鐵特區旗艦商辦大樓',
+    category: '商業辦公',
+    stage: '細部設計',
+    client: '聯發資產開發',
+    location: '新竹縣竹北市高鐵七路',
+    leadId: 1, // 楊士騰
+    memberIds: [1, 2, 3, 4],
+    startDate: '2026-01-15',
+    deadline: '2027-04-30',
+    progress: 45,
+    color: '#3b82f6', // blue
+    description: '複合式頂級商辦總部，包含無柱式大跨距辦公空間、雙層挑高迎賓大廳、LEED 金級節能認證評估。'
+  },
+  {
+    id: 'PRJ-2026-03',
+    code: 'QP-2026-C',
+    name: '青埔生態景觀別墅規劃案',
+    category: '景觀規劃',
+    stage: '概念方案',
+    client: '晨光置地開發',
+    location: '桃園市中壢區青芝段',
+    leadId: 6, // 許廷瑞
+    memberIds: [1, 4, 6],
+    startDate: '2026-06-01',
+    deadline: '2026-12-31',
+    progress: 25,
+    color: '#10b981', // emerald
+    description: '20 戶獨棟水岸生態景觀住宅聚落，結合風向模擬通風天井與雨水回收系統。'
+  },
+  {
+    id: 'PRJ-2026-04',
+    code: 'NG-2026-D',
+    name: '南港生技園區三期廠辦改裝工程',
+    category: '室內裝修',
+    stage: '施工監造',
+    client: '國鼎生技研發中心',
+    location: '台北市南港區園區街',
+    leadId: 3, // 陳思妤
+    memberIds: [1, 3],
+    startDate: '2025-10-01',
+    deadline: '2026-09-30',
+    progress: 82,
+    color: '#8b5cf6', // purple
+    description: '無塵室廠房與高階研發實驗室室內構造整建，配合機電消防管線大排程套繪與每週監造會驗。'
+  }
+];
+
+export const INITIAL_KANBAN_TASKS: KanbanTask[] = [
+  {
+    id: 'TSK-101',
+    projectId: 'PRJ-2026-01',
+    title: '建管處掛件前法規檢討報告與日照權分析',
+    description: '需完成建築技術規則最新日照檢討圖說，並配合日照陰影動畫輸出，送都委會核備。',
+    status: 'in_progress',
+    priority: 'urgent',
+    stageTag: '法規檢討',
+    assigneeId: 2, // 林柏宇
+    dueDate: '2026-08-18',
+    estimatedHours: 16,
+    spentHours: 10,
+    subtasks: [
+      { id: 'sub-1', title: '鄰地日照陰影計算模型建置', completed: true },
+      { id: 'sub-2', title: '日照圖說出圖與面積核算', completed: true },
+      { id: 'sub-3', title: '法規自主檢核表用印', completed: false }
+    ],
+    createdAt: '2026-08-10'
+  },
+  {
+    id: 'TSK-102',
+    projectId: 'PRJ-2026-01',
+    title: '立面金屬格柵節點細部大樣圖繪製',
+    description: '西向外牆鋁格柵遮陽系統 1:10 施工大樣圖，包含結構預埋件與排水坡度。',
+    status: 'todo',
+    priority: 'high',
+    stageTag: '施工圖繪製',
+    assigneeId: 6, // 許廷瑞
+    dueDate: '2026-08-22',
+    estimatedHours: 12,
+    spentHours: 0,
+    subtasks: [
+      { id: 'sub-4', title: '確認廠商格柵斷面型號', completed: false },
+      { id: 'sub-5', title: '繪製縱剖面防水節點', completed: false }
+    ],
+    createdAt: '2026-08-12'
+  },
+  {
+    id: 'TSK-103',
+    projectId: 'PRJ-2026-01',
+    title: '建照申請圖說最後出圖裝訂與用印',
+    description: 'A1 曬圖一式五份，含平立剖面圖及綠建築專章，準備至建管科臨櫃掛件。',
+    status: 'backlog',
+    priority: 'medium',
+    stageTag: '請照圖說',
+    assigneeId: 5, // 黃雅筑
+    dueDate: '2026-08-28',
+    estimatedHours: 6,
+    spentHours: 0,
+    subtasks: [
+      { id: 'sub-6', title: '圖紙輸出與折圖', completed: false },
+      { id: 'sub-7', title: '主持建築師大小章蓋印', completed: false }
+    ],
+    createdAt: '2026-08-14'
+  },
+  {
+    id: 'TSK-104',
+    projectId: 'PRJ-2026-01',
+    title: '都設審議會簡報排版與 3D 鳥瞰透視圖渲染',
+    description: '完成晨景與夜間燈光計畫透視圖 4 張，並製作 16:9 Keynote 簡報檔。',
+    status: 'done',
+    priority: 'high',
+    stageTag: '3D渲染/模型',
+    assigneeId: 4, // 張哲豪
+    dueDate: '2026-08-12',
+    estimatedHours: 20,
+    spentHours: 18,
+    subtasks: [
+      { id: 'sub-8', title: 'Lumion 場景燈光材質調整', completed: true },
+      { id: 'sub-9', title: '高解析度 4K 渲染出圖', completed: true },
+      { id: 'sub-10', title: 'Photoshop 後製配景植栽', completed: true }
+    ],
+    createdAt: '2026-08-04',
+    completedAt: '2026-08-12'
+  },
+  {
+    id: 'TSK-201',
+    projectId: 'PRJ-2026-02',
+    title: '高鐵商辦帷幕牆風雨試驗規格書與結構計算整合',
+    description: '配合帷幕顧問技師審查風壓受力計算書，並確認無柱挑空大廳之結構應力。',
+    status: 'review',
+    priority: 'urgent',
+    stageTag: '結構機電整合',
+    assigneeId: 1, // 楊士騰
+    dueDate: '2026-08-17',
+    estimatedHours: 14,
+    spentHours: 12,
+    subtasks: [
+      { id: 'sub-11', title: '結構技師計算書簽認', completed: true },
+      { id: 'sub-12', title: '帷幕牆抗風壓報告審查', completed: true },
+      { id: 'sub-13', title: '主持人最終覆核簽章', completed: false }
+    ],
+    createdAt: '2026-08-08'
+  },
+  {
+    id: 'TSK-202',
+    projectId: 'PRJ-2026-02',
+    title: '地下室連續壁開挖階段施工圖與停車動線檢討',
+    description: 'B1-B3 停車位無障礙動線、車道淨高 2.3M 與排煙風管套繪衝突排除。',
+    status: 'in_progress',
+    priority: 'high',
+    stageTag: '施工圖繪製',
+    assigneeId: 2, // 林柏宇
+    dueDate: '2026-08-20',
+    estimatedHours: 18,
+    spentHours: 8,
+    subtasks: [
+      { id: 'sub-14', title: 'B1 機車與裝卸車位配置檢討', completed: true },
+      { id: 'sub-15', title: '梁底風管與消防撒水管高程套繪', completed: false },
+      { id: 'sub-16', title: '無障礙電梯昇降路淨尺寸複核', completed: false }
+    ],
+    createdAt: '2026-08-11'
+  },
+  {
+    id: 'TSK-203',
+    projectId: 'PRJ-2026-02',
+    title: '聯發資產董事會專案進度簡報與 VR 沉浸體驗製作',
+    description: '建立 1F 挑高迎賓大廳之 VR 沉浸式全景漫遊，供業主高層體驗空間比例。',
+    status: 'in_progress',
+    priority: 'medium',
+    stageTag: '業主簡報',
+    assigneeId: 4, // 張哲豪
+    dueDate: '2026-08-25',
+    estimatedHours: 24,
+    spentHours: 14,
+    subtasks: [
+      { id: 'sub-17', title: '匯入 Enscape 互動全景', completed: true },
+      { id: 'sub-18', title: '設定材質切換互動熱點', completed: false },
+      { id: 'sub-19', title: '簡報 PPT 彙整製作', completed: false }
+    ],
+    createdAt: '2026-08-09'
+  },
+  {
+    id: 'TSK-301',
+    projectId: 'PRJ-2026-03',
+    title: '青埔別墅基地環境風場模擬與微氣候分析',
+    description: '利用 CFD 軟體模擬夏季西南季風與冬季東北季風對 20 戶別墅群之風壓分佈。',
+    status: 'todo',
+    priority: 'medium',
+    stageTag: '方案設計',
+    assigneeId: 6, // 許廷瑞
+    dueDate: '2026-08-26',
+    estimatedHours: 10,
+    spentHours: 2,
+    subtasks: [
+      { id: 'sub-20', title: '基地量體 3D 粗模建立', completed: true },
+      { id: 'sub-21', title: '流體力學風速向量圖運算', completed: false }
+    ],
+    createdAt: '2026-08-13'
+  },
+  {
+    id: 'TSK-302',
+    projectId: 'PRJ-2026-03',
+    title: '景觀水岸配置與原生喬木植栽計畫構想',
+    description: '規劃中央生態景觀水池、誘鳥誘蝶原生樹種配置，並試算透水率指標。',
+    status: 'backlog',
+    priority: 'low',
+    stageTag: '方案設計',
+    assigneeId: 6, // 許廷瑞
+    dueDate: '2026-09-05',
+    estimatedHours: 16,
+    spentHours: 0,
+    subtasks: [
+      { id: 'sub-22', title: '植栽清單與四季開花時序表', completed: false },
+      { id: 'sub-23', title: '基地綠覆率計算', completed: false }
+    ],
+    createdAt: '2026-08-15'
+  },
+  {
+    id: 'TSK-401',
+    projectId: 'PRJ-2026-04',
+    title: '南港廠辦 3F 無塵室防火隔間灌漿與結構抗震現場監造',
+    description: '至南港工地進行第 18 次監造會驗，查驗防火填塞材料進場證明與出廠試驗報告。',
+    status: 'in_progress',
+    priority: 'urgent',
+    stageTag: '現勘監造',
+    assigneeId: 3, // 陳思妤
+    dueDate: '2026-08-16',
+    estimatedHours: 8,
+    spentHours: 6,
+    subtasks: [
+      { id: 'sub-24', title: '現場拍照存證與監造日誌填寫', completed: true },
+      { id: 'sub-25', title: '材料出廠證明及防火時效報告審查', completed: true },
+      { id: 'sub-26', title: '營造廠自主檢查表用印歸檔', completed: false }
+    ],
+    createdAt: '2026-08-12'
+  },
+  {
+    id: 'TSK-402',
+    projectId: 'PRJ-2026-04',
+    title: '機電與消防系統管線穿樑補強監造報告書',
+    description: '彙整水電消防技師現場查驗記錄，完成送主管機關查驗用之監造安全報告書。',
+    status: 'review',
+    priority: 'high',
+    stageTag: '現勘監造',
+    assigneeId: 3, // 陳思妤
+    dueDate: '2026-08-19',
+    estimatedHours: 12,
+    spentHours: 10,
+    subtasks: [
+      { id: 'sub-27', title: '管線套通樑位照片排版', completed: true },
+      { id: 'sub-28', title: '結構技師補強簽署圖面附冊', completed: true },
+      { id: 'sub-29', title: '事務所主持建築師簽核', completed: false }
+    ],
+    createdAt: '2026-08-07'
+  },
+  {
+    id: 'TSK-403',
+    projectId: 'PRJ-2026-04',
+    title: '第 2 期工程款計價單審查與工項進度查核',
+    description: '核對營造廠實做數量與工程預算合約單價，確認估驗請款金額是否符合進度。',
+    status: 'done',
+    priority: 'medium',
+    stageTag: '預算標單',
+    assigneeId: 5, // 黃雅筑
+    dueDate: '2026-08-10',
+    estimatedHours: 6,
+    spentHours: 6,
+    subtasks: [
+      { id: 'sub-30', title: '數量計算書複核', completed: true },
+      { id: 'sub-31', title: '請款單據用印送業主審查', completed: true }
+    ],
+    createdAt: '2026-08-02',
+    completedAt: '2026-08-10'
+  }
+];
+

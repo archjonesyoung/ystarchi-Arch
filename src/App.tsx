@@ -7,7 +7,10 @@ import {
   RestaurantOption,
   GroupOrderItem,
   ToastMessage,
-  GoogleCalendarEvent
+  GoogleCalendarEvent,
+  Project,
+  KanbanTask,
+  KanbanColumnId
 } from './types';
 import {
   EMPLOYEES,
@@ -15,6 +18,8 @@ import {
   INITIAL_LEAVE_REQUESTS,
   INITIAL_OVERTIME_REQUESTS,
   INITIAL_GROUP_ORDER,
+  INITIAL_PROJECTS,
+  INITIAL_KANBAN_TASKS,
   getHistoricalAttendanceRecords
 } from './data/initialData';
 import {
@@ -43,6 +48,7 @@ import { FoodRouletteAndGroupOrder } from './components/FoodRouletteAndGroupOrde
 import { AttendanceReportsAndExport } from './components/AttendanceReportsAndExport';
 import { StaffDirectory } from './components/StaffDirectory';
 import { OfficeCalendar } from './components/OfficeCalendar';
+import { ProjectKanban } from './components/ProjectKanban';
 
 export default function App() {
   // Navigation active tab
@@ -100,6 +106,17 @@ export default function App() {
     return saved ? JSON.parse(saved) : INITIAL_GROUP_ORDER;
   });
 
+  // Architectural Projects & Kanban Tasks
+  const [projects, setProjects] = useState<Project[]>(() => {
+    const saved = localStorage.getItem('yang_arch_projects');
+    return saved ? JSON.parse(saved) : INITIAL_PROJECTS;
+  });
+
+  const [kanbanTasks, setKanbanTasks] = useState<KanbanTask[]>(() => {
+    const saved = localStorage.getItem('yang_arch_kanban_tasks');
+    return saved ? JSON.parse(saved) : INITIAL_KANBAN_TASKS;
+  });
+
   // Toast notification system
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
@@ -141,6 +158,14 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('yang_arch_group_orders', JSON.stringify(groupOrders));
   }, [groupOrders]);
+
+  useEffect(() => {
+    localStorage.setItem('yang_arch_projects', JSON.stringify(projects));
+  }, [projects]);
+
+  useEffect(() => {
+    localStorage.setItem('yang_arch_kanban_tasks', JSON.stringify(kanbanTasks));
+  }, [kanbanTasks]);
 
   // Google Calendar Integration State
   const [googleUser, setGoogleUser] = useState<User | null>(getCachedUser());
@@ -649,10 +674,63 @@ export default function App() {
     setRestaurants([rest, ...restaurants]);
   };
 
-  // Calculate pending review count
+  // Project & Kanban Handlers
+  const handleAddTask = (newTaskData: Omit<KanbanTask, 'id' | 'createdAt'>) => {
+    const newTask: KanbanTask = {
+      ...newTaskData,
+      id: `TSK-${Date.now().toString().slice(-4)}`,
+      createdAt: new Date().toISOString().split('T')[0]
+    };
+    setKanbanTasks((prev) => [newTask, ...prev]);
+  };
+
+  const handleUpdateTask = (updatedTask: KanbanTask) => {
+    setKanbanTasks((prev) => prev.map((t) => (t.id === updatedTask.id ? updatedTask : t)));
+  };
+
+  const handleDeleteTask = (taskId: string) => {
+    setKanbanTasks((prev) => prev.filter((t) => t.id !== taskId));
+  };
+
+  const handleMoveTaskStatus = (taskId: string, newStatus: KanbanColumnId) => {
+    setKanbanTasks((prev) =>
+      prev.map((t) =>
+        t.id === taskId
+          ? {
+              ...t,
+              status: newStatus,
+              completedAt: newStatus === 'done' ? new Date().toISOString().split('T')[0] : t.completedAt
+            }
+          : t
+      )
+    );
+  };
+
+  const handleAddProject = (newProjectData: Omit<Project, 'id'>) => {
+    const newProject: Project = {
+      ...newProjectData,
+      id: `PRJ-${new Date().getFullYear()}-${Date.now().toString().slice(-3)}`
+    };
+    setProjects((prev) => [...prev, newProject]);
+  };
+
+  const handleUpdateProject = (updatedProject: Project) => {
+    setProjects((prev) => prev.map((p) => (p.id === updatedProject.id ? updatedProject : p)));
+  };
+
+  const handleDeleteProject = (projectId: string) => {
+    setProjects((prev) => prev.filter((p) => p.id !== projectId));
+    setKanbanTasks((prev) => prev.filter((t) => t.projectId !== projectId));
+  };
+
+  // Calculate pending review count and urgent kanban task count
   const pendingCount =
     leaveRequests.filter((l) => l.status === '待審核').length +
     overtimeRequests.filter((o) => o.status === '待審核').length;
+
+  const urgentTaskCount = kanbanTasks.filter(
+    (t) => t.priority === 'urgent' && t.status !== 'done'
+  ).length;
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-800 flex flex-col selection:bg-amber-500 selection:text-white">
@@ -668,6 +746,7 @@ export default function App() {
         onTabChange={setActiveTab}
         pendingCount={pendingCount}
         openOrderCount={groupOrders.length}
+        urgentTaskCount={urgentTaskCount}
         timeInfo={timeInfo}
         onAddToast={addToast}
       />
@@ -693,6 +772,23 @@ export default function App() {
             onGoogleLogin={handleGoogleLogin}
             onGoogleLogout={handleGoogleLogout}
             onCreateCalendarEvent={handleCreateCalendarEvent}
+          />
+        )}
+
+        {activeTab === 'kanban' && (
+          <ProjectKanban
+            projects={projects}
+            tasks={kanbanTasks}
+            employees={employees}
+            currentEmployee={currentEmployee}
+            onAddTask={handleAddTask}
+            onUpdateTask={handleUpdateTask}
+            onDeleteTask={handleDeleteTask}
+            onMoveTaskStatus={handleMoveTaskStatus}
+            onAddProject={handleAddProject}
+            onUpdateProject={handleUpdateProject}
+            onDeleteProject={handleDeleteProject}
+            onAddToast={addToast}
           />
         )}
 

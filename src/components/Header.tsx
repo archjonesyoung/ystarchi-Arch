@@ -1,6 +1,6 @@
 import React from 'react';
 import { Employee, ToastMessage } from '../types';
-import { Building2, UserCheck, ShieldCheck, Clock, Calendar, CheckSquare, Coffee, FileSpreadsheet, Users, FileText, ChevronDown, CalendarCheck } from 'lucide-react';
+import { Building2, UserCheck, ShieldCheck, Clock, Calendar, CheckSquare, Coffee, FileSpreadsheet, Users, FileText, ChevronDown, CalendarCheck, Kanban } from 'lucide-react';
 import { soundManager } from '../utils/audio';
 
 interface HeaderProps {
@@ -11,6 +11,7 @@ interface HeaderProps {
   onTabChange: (tab: string) => void;
   pendingCount: number;
   openOrderCount: number;
+  urgentTaskCount?: number;
   timeInfo: {
     rocYear: number;
     solarYear: number;
@@ -30,12 +31,14 @@ export const Header: React.FC<HeaderProps> = ({
   onTabChange,
   pendingCount,
   openOrderCount,
+  urgentTaskCount = 0,
   timeInfo
 }) => {
   const [isDropdownOpen, setIsDropdownOpen] = React.useState(false);
 
   const tabs = [
     { id: 'attendance', label: '出勤打卡', icon: Clock, count: 0 },
+    { id: 'kanban', label: '專案看板', icon: Kanban, count: urgentTaskCount, highlight: urgentTaskCount > 0 },
     { id: 'calendar', label: '事務所行事曆', icon: CalendarCheck, count: 0 },
     { id: 'leave', label: '請假管理', icon: Calendar, count: 0 },
     { id: 'overtime', label: '加班統計', icon: FileText, count: 0 },
