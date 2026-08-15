@@ -13,17 +13,27 @@ import firebaseConfig from '../../firebase-applet-config.json';
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
 export const auth = getAuth(app);
 
-// Provider with requested calendar scopes
+// Provider with requested full calendar scopes
 const provider = new GoogleAuthProvider();
+provider.addScope('https://www.googleapis.com/auth/calendar');
 provider.addScope('https://www.googleapis.com/auth/calendar.events');
 provider.addScope('https://www.googleapis.com/auth/calendar.readonly');
 provider.setCustomParameters({
-  prompt: 'select_account'
+  prompt: 'consent',
+  access_type: 'offline'
 });
 
-// In-memory token management
+const TOKEN_KEY = 'yang_arch_google_access_token';
+
+// In-memory token cache
 let isSigningIn = false;
-let cachedAccessToken: string | null = null;
+let cachedAccessToken: string | null = (() => {
+  try {
+    return localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+})();
 let cachedUser: User | null = null;
 
 // 授權白名單檢查：僅允許事務所帳號 (ystarchi) 與建築師帳號 (archjonesyoung)
@@ -34,7 +44,7 @@ export const isAuthorizedGoogleAccount = (email: string | null | undefined): boo
 };
 
 export const initAuth = (
-  onAuthSuccess?: (user: User, token: string) => void,
+  onAuthSuccess?: (user: User, token?: string) => void,
   onAuthFailure?: () => void
 ) => {
   return onAuthStateChanged(auth, async (user: User | null) => {
@@ -49,15 +59,25 @@ export const initAuth = (
 
     cachedUser = user;
     if (user) {
-      if (cachedAccessToken) {
-        if (onAuthSuccess) onAuthSuccess(user, cachedAccessToken);
-      } else if (!isSigningIn) {
-        // User is logged into Firebase Auth session but token was reset or page reloaded
-        // Token will be acquired upon user prompt or sign-in click
-        if (onAuthFailure) onAuthFailure();
+      const storedToken =
+        cachedAccessToken ||
+        localStorage.getItem(TOKEN_KEY) ||
+        sessionStorage.getItem(TOKEN_KEY) ||
+        null;
+
+      if (storedToken) {
+        cachedAccessToken = storedToken;
+      }
+
+      if (onAuthSuccess) {
+        onAuthSuccess(user, storedToken || undefined);
       }
     } else {
       cachedAccessToken = null;
+      try {
+        localStorage.removeItem(TOKEN_KEY);
+        sessionStorage.removeItem(TOKEN_KEY);
+      } catch {}
       if (onAuthFailure) onAuthFailure();
     }
   });
@@ -78,12 +98,18 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string 
 
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (!credential?.accessToken) {
-      throw new Error('未取得 Google OAuth 存取權杖 (Access Token)');
+      throw new Error('未取得 Google OAuth 存取權杖 (Access Token)，請確認已授權存取日曆。');
     }
 
     cachedAccessToken = credential.accessToken;
     cachedUser = result.user;
-    return { user: result.user, accessToken: cachedAccessToken };
+
+    try {
+      localStorage.setItem(TOKEN_KEY, credential.accessToken);
+      sessionStorage.setItem(TOKEN_KEY, credential.accessToken);
+    } catch {}
+
+    return { user: result.user, accessToken: credential.accessToken };
   } catch (error: any) {
     console.error('Google Sign In Error:', error);
     throw error;
@@ -93,16 +119,32 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string 
 };
 
 export const getAccessToken = async (): Promise<string | null> => {
-  return cachedAccessToken;
+  if (cachedAccessToken) return cachedAccessToken;
+  try {
+    const token = localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY);
+    if (token) {
+      cachedAccessToken = token;
+      return token;
+    }
+  } catch {}
+  return null;
+};
+
+export const clearAccessToken = () => {
+  cachedAccessToken = null;
+  try {
+    localStorage.removeItem(TOKEN_KEY);
+    sessionStorage.removeItem(TOKEN_KEY);
+  } catch {}
 };
 
 export const getCachedUser = (): User | null => {
-  return cachedUser;
+  return cachedUser || auth.currentUser;
 };
 
 export const logoutGoogle = async () => {
   await signOut(auth);
-  cachedAccessToken = null;
+  clearAccessToken();
   cachedUser = null;
 };
 
