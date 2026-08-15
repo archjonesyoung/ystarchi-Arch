@@ -32,7 +32,10 @@ import {
   createGoogleCalendarEvent,
   deleteGoogleCalendarEvent,
   SAMPLE_OFFICE_EVENTS,
-  inferEventCategory
+  inferEventCategory,
+  isEventOnDate,
+  isEventInThisWeek,
+  formatEventTimeDisplay
 } from '../services/googleCalendar';
 import {
   googleSignIn,
@@ -347,12 +350,7 @@ export const OfficeCalendar: React.FC<OfficeCalendarProps> = ({
   };
 
   const formatTimeRange = (evt: GoogleCalendarEvent) => {
-    if (!evt.start.dateTime) return '全天行程 (All Day)';
-    const s = new Date(evt.start.dateTime);
-    const e = evt.end.dateTime ? new Date(evt.end.dateTime) : null;
-    const sStr = s.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false });
-    const eStr = e ? e.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false }) : '';
-    return eStr ? `${sStr} ~ ${eStr}` : sStr;
+    return formatEventTimeDisplay(evt);
   };
 
   const formatDateDisplay = (date: Date) => {
@@ -406,11 +404,9 @@ export const OfficeCalendar: React.FC<OfficeCalendarProps> = ({
 
   // Filtered Events
   const filteredEvents = events.filter((evt) => {
-    const date = parseEventDate(evt);
-
-    // Tab filter
-    if (activeTab === 'today' && !isToday(date)) return false;
-    if (activeTab === 'week' && !isThisWeek(date)) return false;
+    // Tab filter using robust helpers
+    if (activeTab === 'today' && !isEventOnDate(evt)) return false;
+    if (activeTab === 'week' && !isEventInThisWeek(evt)) return false;
 
     // Search query
     if (searchQuery.trim()) {
@@ -436,7 +432,7 @@ export const OfficeCalendar: React.FC<OfficeCalendarProps> = ({
   });
 
   // Today specific list
-  const todayEvents = events.filter((evt) => isToday(parseEventDate(evt)));
+  const todayEvents = events.filter((evt) => isEventOnDate(evt));
 
   return (
     <div className="space-y-6">

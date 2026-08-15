@@ -161,7 +161,7 @@ export default function App() {
       setIsCalendarLoading(true);
       try {
         const fetched = await fetchGoogleCalendarEvents();
-        if (fetched && fetched.length > 0) {
+        if (fetched) {
           setCalendarEvents(fetched);
           const timeNow = new Date().toLocaleTimeString('zh-TW', {
             hour: '2-digit',
@@ -175,13 +175,6 @@ export default function App() {
               message: `已同步最新 ${fetched.length} 筆事務所排程動態。`
             });
           }
-        } else {
-          setLastCalendarSyncTime(
-            new Date().toLocaleTimeString('zh-TW', {
-              hour: '2-digit',
-              minute: '2-digit'
-            })
-          );
         }
       } catch (err: any) {
         console.warn('Sync Google Calendar note:', err.message);
@@ -189,8 +182,7 @@ export default function App() {
           addToast({
             type: 'warning',
             title: 'Google 日曆連線提示',
-            message:
-              err.message || '請確認是否已授權 Google 日曆存取權限。'
+            message: err.message || '請確認是否已授權 Google 日曆存取權限。'
           });
         }
       } finally {
@@ -200,12 +192,14 @@ export default function App() {
     [addToast]
   );
 
-  // Initialize Firebase Auth listener
+  // Initialize Firebase Auth listener and auto-sync on load
   useEffect(() => {
     const unsubscribe = initAuth(
-      (user) => {
+      (user, token) => {
         setGoogleUser(user);
-        handleSyncGoogleCalendar(false);
+        if (user || token) {
+          handleSyncGoogleCalendar(false);
+        }
       },
       () => {
         setGoogleUser(null);
@@ -245,6 +239,7 @@ export default function App() {
     soundManager.playClick();
     await logoutGoogle();
     setGoogleUser(null);
+    setCalendarEvents(SAMPLE_OFFICE_EVENTS);
     addToast({
       type: 'info',
       title: '已中斷 Google 日曆連線',
@@ -270,6 +265,8 @@ export default function App() {
         title: '已同步至 Google 日曆',
         message: `成功建立行程「${eventData.summary}」並同步至事務所行事曆。`
       });
+      // Refresh list in background
+      handleSyncGoogleCalendar(false);
       return created;
     } catch (err: any) {
       // Local fallback creation

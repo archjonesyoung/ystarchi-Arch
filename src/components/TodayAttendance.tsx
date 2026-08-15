@@ -21,7 +21,7 @@ import {
   X
 } from 'lucide-react';
 import { soundManager } from '../utils/audio';
-import { SAMPLE_OFFICE_EVENTS, getGoogleCalendarWebAddUrl } from '../services/googleCalendar';
+import { SAMPLE_OFFICE_EVENTS, getGoogleCalendarWebAddUrl, isEventOnDate, formatEventTimeDisplay } from '../services/googleCalendar';
 import { User } from 'firebase/auth';
 
 interface TodayAttendanceProps {
@@ -84,19 +84,17 @@ export const TodayAttendance: React.FC<TodayAttendanceProps> = ({
   const [quickSelectedEmails, setQuickSelectedEmails] = useState<string[]>([currentEmployee.email]);
   const [isSubmittingEvent, setIsSubmittingEvent] = useState(false);
 
-  // Filter Today's Calendar Events
+  // Filter Today's and Upcoming Calendar Events
   const allEvents = calendarEvents.length > 0 ? calendarEvents : SAMPLE_OFFICE_EVENTS;
   const today = new Date();
-  const todayEvents: GoogleCalendarEvent[] = allEvents.filter((e) => {
-    const raw = e.start.dateTime || e.start.date;
-    if (!raw) return false;
-    const d = new Date(raw);
-    return (
-      d.getFullYear() === today.getFullYear() &&
-      d.getMonth() === today.getMonth() &&
-      d.getDate() === today.getDate()
-    );
-  });
+  
+  // Use robust isEventOnDate
+  const todayEvents: GoogleCalendarEvent[] = allEvents.filter((e) => isEventOnDate(e, today));
+  
+  // Also get next upcoming events from allEvents if today has few/no events
+  const upcomingEvents: GoogleCalendarEvent[] = allEvents
+    .filter((e) => !isEventOnDate(e, today))
+    .slice(0, 3);
 
   // Helper to get an employee's attendance record for TODAY
   const getEmpTodayRecord = (empId: number) => {
@@ -471,11 +469,7 @@ export const TodayAttendance: React.FC<TodayAttendanceProps> = ({
             {todayEvents.map((evt) => {
               const s = evt.start.dateTime ? new Date(evt.start.dateTime) : null;
               const e = evt.end.dateTime ? new Date(evt.end.dateTime) : null;
-              const timeStr = s
-                ? `${s.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false })} ~ ${
-                    e ? e.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false }) : ''
-                  }`
-                : '全天行程';
+              const timeStr = formatEventTimeDisplay(evt);
 
               const webAddUrl = s && e ? getGoogleCalendarWebAddUrl({
                 summary: evt.summary,
@@ -560,11 +554,57 @@ export const TodayAttendance: React.FC<TodayAttendanceProps> = ({
             })}
           </div>
         ) : (
-          <div className="text-center py-6 bg-slate-50/60 rounded-xl border border-dashed border-slate-200 mt-3">
-            <p className="text-xs text-slate-500">今日目前無排定外部會議或工地會勘。</p>
-            <p className="text-[11px] text-slate-400 mt-1">
-              可點擊上方「新增行程」或「登入 Google 帳號同步」從 Google 日曆拉取最新資料。
-            </p>
+          <div className="mt-4 p-5 bg-white/80 rounded-xl border border-slate-200">
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left">
+              <div>
+                <p className="text-sm font-bold text-slate-800 flex items-center justify-center sm:justify-start gap-2">
+                  <Check className="w-4 h-4 text-emerald-600" />
+                  {googleUser ? 'Google 日曆已成功連線，今日暫無排定外部行程' : '今日目前尚無排定外部會議或工地會勘'}
+                </p>
+                <p className="text-xs text-slate-500 mt-1">
+                  您可以隨時點擊「新增行程」預約會議，或查看下方 Google 日曆近期即將到來的公務日程。
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  onClick={() => {
+                    setIsQuickAddOpen(true);
+                    soundManager.playClick();
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 text-xs font-bold hover:bg-amber-400 transition cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>新增今日行程</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Upcoming events preview if any */}
+            {upcomingEvents.length > 0 && (
+              <div className="mt-4 pt-4 border-t border-slate-100">
+                <div className="text-xs font-bold text-slate-700 mb-2 flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5 text-amber-600" />
+                  <span>Google 日曆近期排程預覽：</span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                  {upcomingEvents.map((evt) => {
+                    const startRaw = evt.start.dateTime || evt.start.date || '';
+                    const dateDisplay = startRaw ? new Date(startRaw).toLocaleDateString('zh-TW', { month: 'numeric', day: 'numeric', weekday: 'short' }) : '近期';
+                    return (
+                      <div key={evt.id} className="p-2.5 bg-slate-50 rounded-lg border border-slate-200/80 text-left hover:border-amber-300 transition">
+                        <div className="flex items-center justify-between gap-1 text-[11px] font-mono text-slate-500 mb-1">
+                          <span className="font-semibold text-amber-800 bg-amber-100 px-1.5 py-0.5 rounded">{dateDisplay}</span>
+                          <span>{formatEventTimeDisplay(evt)}</span>
+                        </div>
+                        <p className="text-xs font-bold text-slate-800 line-clamp-1">{evt.summary}</p>
+                        {evt.location && <p className="text-[10px] text-slate-500 truncate mt-0.5">{evt.location}</p>}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
