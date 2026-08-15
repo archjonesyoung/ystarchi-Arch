@@ -6,7 +6,8 @@ import {
   OvertimeRequest,
   RestaurantOption,
   GroupOrderItem,
-  ToastMessage
+  ToastMessage,
+  GoogleCalendarEvent
 } from './types';
 import {
   EMPLOYEES,
@@ -16,6 +17,19 @@ import {
   INITIAL_GROUP_ORDER,
   getHistoricalAttendanceRecords
 } from './data/initialData';
+import {
+  fetchGoogleCalendarEvents,
+  createGoogleCalendarEvent,
+  deleteGoogleCalendarEvent,
+  SAMPLE_OFFICE_EVENTS
+} from './services/googleCalendar';
+import {
+  googleSignIn,
+  logoutGoogle,
+  initAuth,
+  getCachedUser
+} from './services/googleAuth';
+import { User } from 'firebase/auth';
 import { formatTaiwanDate } from './utils/formatters';
 import { soundManager } from './utils/audio';
 
@@ -128,6 +142,179 @@ export default function App() {
     localStorage.setItem('yang_arch_group_orders', JSON.stringify(groupOrders));
   }, [groupOrders]);
 
+  // Google Calendar Integration State
+  const [googleUser, setGoogleUser] = useState<User | null>(getCachedUser());
+  const [isCalendarLoading, setIsCalendarLoading] = useState<boolean>(false);
+  const [lastCalendarSyncTime, setLastCalendarSyncTime] = useState<string>('剛剛');
+  const [calendarEvents, setCalendarEvents] = useState<GoogleCalendarEvent[]>(() => {
+    const saved = localStorage.getItem('yang_arch_calendar_events');
+    return saved ? JSON.parse(saved) : SAMPLE_OFFICE_EVENTS;
+  });
+
+  useEffect(() => {
+    localStorage.setItem('yang_arch_calendar_events', JSON.stringify(calendarEvents));
+  }, [calendarEvents]);
+
+  // Sync Calendar from Google
+  const handleSyncGoogleCalendar = useCallback(
+    async (showToast: boolean = true) => {
+      setIsCalendarLoading(true);
+      try {
+        const fetched = await fetchGoogleCalendarEvents();
+        if (fetched && fetched.length > 0) {
+          setCalendarEvents(fetched);
+          const timeNow = new Date().toLocaleTimeString('zh-TW', {
+            hour: '2-digit',
+            minute: '2-digit'
+          });
+          setLastCalendarSyncTime(timeNow);
+          if (showToast) {
+            addToast({
+              type: 'success',
+              title: 'Google 日曆同步成功',
+              message: `已同步最新 ${fetched.length} 筆事務所排程動態。`
+            });
+          }
+        } else {
+          setLastCalendarSyncTime(
+            new Date().toLocaleTimeString('zh-TW', {
+              hour: '2-digit',
+              minute: '2-digit'
+            })
+          );
+        }
+      } catch (err: any) {
+        console.warn('Sync Google Calendar note:', err.message);
+        if (showToast) {
+          addToast({
+            type: 'warning',
+            title: 'Google 日曆連線提示',
+            message:
+              err.message || '請確認是否已授權 Google 日曆存取權限。'
+          });
+        }
+      } finally {
+        setIsCalendarLoading(false);
+      }
+    },
+    [addToast]
+  );
+
+  // Initialize Firebase Auth listener
+  useEffect(() => {
+    const unsubscribe = initAuth(
+      (user) => {
+        setGoogleUser(user);
+        handleSyncGoogleCalendar(false);
+      },
+      () => {
+        setGoogleUser(null);
+      }
+    );
+    return () => unsubscribe();
+  }, [handleSyncGoogleCalendar]);
+
+  const handleGoogleLogin = async () => {
+    setIsCalendarLoading(true);
+    soundManager.playClick();
+    try {
+      const res = await googleSignIn();
+      if (res) {
+        setGoogleUser(res.user);
+        soundManager.playSuccessChime();
+        addToast({
+          type: 'success',
+          title: 'Google 日曆連線成功',
+          message: `已成功連結 Google 帳號 (${res.user.email || res.user.displayName})，已啟動即時雙向排程同步！`
+        });
+        await handleSyncGoogleCalendar(true);
+      }
+    } catch (err: any) {
+      console.error('Google Sign In Error:', err);
+      addToast({
+        type: 'error',
+        title: '登入授權失敗或取消',
+        message: err.message || '請確認是否同意 Google 日曆讀寫授權。'
+      });
+    } finally {
+      setIsCalendarLoading(false);
+    }
+  };
+
+  const handleGoogleLogout = async () => {
+    soundManager.playClick();
+    await logoutGoogle();
+    setGoogleUser(null);
+    addToast({
+      type: 'info',
+      title: '已中斷 Google 日曆連線',
+      message: '系統已切換至本機範本模式。'
+    });
+  };
+
+  const handleCreateCalendarEvent = async (eventData: {
+    summary: string;
+    description?: string;
+    location?: string;
+    startDateTime: string;
+    endDateTime: string;
+    attendeeEmails?: string[];
+  }) => {
+    setIsCalendarLoading(true);
+    try {
+      const created = await createGoogleCalendarEvent(eventData);
+      setCalendarEvents((prev) => [created, ...prev]);
+      soundManager.playSuccessChime();
+      addToast({
+        type: 'success',
+        title: '已同步至 Google 日曆',
+        message: `成功建立行程「${eventData.summary}」並同步至事務所行事曆。`
+      });
+      return created;
+    } catch (err: any) {
+      // Local fallback creation
+      const localNew: GoogleCalendarEvent = {
+        id: `evt-local-${Date.now()}`,
+        summary: eventData.summary,
+        description: eventData.description,
+        location: eventData.location,
+        start: { dateTime: eventData.startDateTime, timeZone: 'Asia/Taipei' },
+        end: { dateTime: eventData.endDateTime, timeZone: 'Asia/Taipei' },
+        category: 'meeting',
+        creator: { displayName: currentEmployee.name, email: currentEmployee.email },
+        attendees: eventData.attendeeEmails?.map((em) => ({ email: em })) || []
+      };
+      setCalendarEvents((prev) => [localNew, ...prev]);
+      addToast({
+        type: 'info',
+        title: '已儲存行程 (本機模式)',
+        message: `行程「${eventData.summary}」已儲存，登入 Google 帳號即可直接上傳同步。`
+      });
+      return localNew;
+    } finally {
+      setIsCalendarLoading(false);
+    }
+  };
+
+  const handleDeleteCalendarEvent = async (eventId: string, summary?: string) => {
+    try {
+      await deleteGoogleCalendarEvent(eventId);
+      setCalendarEvents((prev) => prev.filter((e) => e.id !== eventId));
+      addToast({
+        type: 'info',
+        title: '已刪除行程',
+        message: `行程「${summary || '已選行程'}」已自日曆中移除。`
+      });
+    } catch {
+      setCalendarEvents((prev) => prev.filter((e) => e.id !== eventId));
+      addToast({
+        type: 'info',
+        title: '已移除行程 (本機)',
+        message: `已於行事曆清單中移除。`
+      });
+    }
+  };
+
   // Handle Switch Active User
   const handleSwitchEmployee = (emp: Employee) => {
     setCurrentEmployee(emp);
@@ -177,7 +364,7 @@ export default function App() {
     const newStatus = isLate ? '遲到上班' : '已上班';
 
     const existingIndex = attendanceRecords.findIndex(
-      (r) => r.empId === empId && r.date === todayStr
+      (r) => r.empId === empId && (r.date === todayStr || r.id === `att-${empId}-today`)
     );
 
     const note = isLate
@@ -189,6 +376,7 @@ export default function App() {
       updated = [...attendanceRecords];
       updated[existingIndex] = {
         ...updated[existingIndex],
+        date: todayStr,
         clockIn: punchTime,
         status: newStatus,
         isLate,
@@ -233,7 +421,7 @@ export default function App() {
     const punchOutTime = simulatedTime || timeInfo.timeStr;
 
     const existingIndex = attendanceRecords.findIndex(
-      (r) => r.empId === empId && r.date === todayStr
+      (r) => r.empId === empId && (r.date === todayStr || r.id === `att-${empId}-today`)
     );
 
     if (existingIndex === -1) return;
@@ -500,6 +688,14 @@ export default function App() {
             onAddToast={addToast}
             onNavigateTab={setActiveTab}
             timeInfo={timeInfo}
+            calendarEvents={calendarEvents}
+            isCalendarLoading={isCalendarLoading}
+            googleUser={googleUser}
+            lastCalendarSyncTime={lastCalendarSyncTime}
+            onSyncCalendar={() => handleSyncGoogleCalendar(true)}
+            onGoogleLogin={handleGoogleLogin}
+            onGoogleLogout={handleGoogleLogout}
+            onCreateCalendarEvent={handleCreateCalendarEvent}
           />
         )}
 
@@ -507,6 +703,15 @@ export default function App() {
           <OfficeCalendar
             employees={employees}
             currentEmployee={currentEmployee}
+            events={calendarEvents}
+            googleUser={googleUser}
+            isLoading={isCalendarLoading}
+            lastSyncTime={lastCalendarSyncTime}
+            onSyncCalendar={() => handleSyncGoogleCalendar(true)}
+            onGoogleLogin={handleGoogleLogin}
+            onGoogleLogout={handleGoogleLogout}
+            onCreateEvent={handleCreateCalendarEvent}
+            onDeleteEvent={handleDeleteCalendarEvent}
             onAddToast={addToast}
           />
         )}

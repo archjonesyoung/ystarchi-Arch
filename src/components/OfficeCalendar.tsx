@@ -47,26 +47,50 @@ import { soundManager } from '../utils/audio';
 interface OfficeCalendarProps {
   employees: Employee[];
   currentEmployee: Employee;
+  events?: GoogleCalendarEvent[];
+  googleUser?: User | null;
+  isLoading?: boolean;
+  lastSyncTime?: string;
+  onSyncCalendar?: () => void;
+  onGoogleLogin?: () => void;
+  onGoogleLogout?: () => void;
+  onCreateEvent?: (eventData: any) => Promise<any>;
+  onDeleteEvent?: (eventId: string, summary?: string) => Promise<void>;
   onAddToast: (toast: Omit<ToastMessage, 'id'>) => void;
 }
 
 export const OfficeCalendar: React.FC<OfficeCalendarProps> = ({
   employees,
   currentEmployee,
+  events: propEvents,
+  googleUser: propGoogleUser,
+  isLoading: propIsLoading,
+  lastSyncTime: propLastSyncTime,
+  onSyncCalendar: propOnSyncCalendar,
+  onGoogleLogin: propOnGoogleLogin,
+  onGoogleLogout: propOnGoogleLogout,
+  onCreateEvent: propOnCreateEvent,
+  onDeleteEvent: propOnDeleteEvent,
   onAddToast
 }) => {
-  // Auth state
-  const [googleUser, setGoogleUser] = useState<User | null>(getCachedUser());
-  const [accessToken, setAccessToken] = useState<string | null>(null);
+  // Auth state fallback if not provided via props
+  const [localGoogleUser, setLocalGoogleUser] = useState<User | null>(getCachedUser());
+  const [accessToken, setAccessToken] = useState<string | null>(getAccessToken());
   const [isSigningIn, setIsSigningIn] = useState(false);
-  const [lastSyncTime, setLastSyncTime] = useState<string>('剛剛');
+  const [localLastSyncTime, setLocalLastSyncTime] = useState<string>('剛剛');
 
-  // Calendar events state
-  const [events, setEvents] = useState<GoogleCalendarEvent[]>(() => {
+  // Calendar events state fallback
+  const [localEvents, setLocalEvents] = useState<GoogleCalendarEvent[]>(() => {
     const saved = localStorage.getItem('yang_arch_calendar_events');
     return saved ? JSON.parse(saved) : SAMPLE_OFFICE_EVENTS;
   });
-  const [isLoading, setIsLoading] = useState(false);
+  const [localIsLoading, setLocalIsLoading] = useState(false);
+
+  const googleUser = propGoogleUser !== undefined ? propGoogleUser : localGoogleUser;
+  const events = propEvents !== undefined ? propEvents : localEvents;
+  const isLoading = propIsLoading !== undefined ? propIsLoading : localIsLoading;
+  const lastSyncTime = propLastSyncTime !== undefined ? propLastSyncTime : localLastSyncTime;
+
   const [activeTab, setActiveTab] = useState<'today' | 'week' | 'all'>('today');
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
@@ -88,12 +112,12 @@ export const OfficeCalendar: React.FC<OfficeCalendarProps> = ({
   useEffect(() => {
     const unsubscribe = initAuth(
       (user, token) => {
-        setGoogleUser(user);
+        setLocalGoogleUser(user);
         setAccessToken(token);
         loadEventsFromGoogle(token);
       },
       () => {
-        setGoogleUser(null);
+        setLocalGoogleUser(null);
         setAccessToken(null);
       }
     );
@@ -107,36 +131,43 @@ export const OfficeCalendar: React.FC<OfficeCalendarProps> = ({
 
   // Load events from Google
   const loadEventsFromGoogle = async (tokenOverride?: string) => {
-    setIsLoading(true);
+    if (propOnSyncCalendar) {
+      propOnSyncCalendar();
+      return;
+    }
+    setLocalIsLoading(true);
     try {
       const fetched = await fetchGoogleCalendarEvents();
       if (fetched && fetched.length > 0) {
-        setEvents(fetched);
-        setLastSyncTime(new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' }));
+        setLocalEvents(fetched);
+        setLocalLastSyncTime(new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' }));
         onAddToast({
           type: 'success',
           title: '已同步 Google 日曆',
           message: `成功從 Google Calendar 載入 ${fetched.length} 筆最新行程。`
         });
       } else {
-        setLastSyncTime(new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' }));
+        setLocalLastSyncTime(new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' }));
       }
     } catch (err: any) {
       console.warn('Sync Google Calendar note:', err.message);
-      // Keep existing events
     } finally {
-      setIsLoading(false);
+      setLocalIsLoading(false);
     }
   };
 
   // Handle Google Sign In
   const handleGoogleLogin = async () => {
+    if (propOnGoogleLogin) {
+      propOnGoogleLogin();
+      return;
+    }
     setIsSigningIn(true);
     soundManager.playClick();
     try {
       const res = await googleSignIn();
       if (res) {
-        setGoogleUser(res.user);
+        setLocalGoogleUser(res.user);
         setAccessToken(res.accessToken);
         soundManager.playSuccessChime();
         onAddToast({
@@ -160,9 +191,13 @@ export const OfficeCalendar: React.FC<OfficeCalendarProps> = ({
 
   // Handle Google Sign Out
   const handleGoogleLogout = async () => {
+    if (propOnGoogleLogout) {
+      propOnGoogleLogout();
+      return;
+    }
     soundManager.playClick();
     await logoutGoogle();
-    setGoogleUser(null);
+    setLocalGoogleUser(null);
     setAccessToken(null);
     onAddToast({
       type: 'info',
@@ -189,66 +224,75 @@ export const OfficeCalendar: React.FC<OfficeCalendarProps> = ({
     const startDateTime = new Date(`${formDate}T${formStartTime}:00`).toISOString();
     const endDateTime = new Date(`${formDate}T${formEndTime}:00`).toISOString();
 
-    const newEvent: GoogleCalendarEvent = {
-      id: `evt-${Date.now()}`,
-      summary: formSummary.trim(),
-      description: formDescription.trim(),
-      location: formLocation.trim(),
-      start: { dateTime: startDateTime, timeZone: 'Asia/Taipei' },
-      end: { dateTime: endDateTime, timeZone: 'Asia/Taipei' },
-      category: formCategory,
-      creator: {
-        displayName: currentEmployee.name,
-        email: currentEmployee.email
-      },
-      attendees: selectedEmpEmails.map((email) => {
-        const emp = employees.find((e) => e.email === email);
-        return {
-          email,
-          displayName: emp ? `${emp.name} (${emp.title})` : email
-        };
-      })
-    };
+    if (propOnCreateEvent) {
+      await propOnCreateEvent({
+        summary: formSummary.trim(),
+        description: formDescription.trim(),
+        location: formLocation.trim(),
+        startDateTime,
+        endDateTime,
+        attendeeEmails: selectedEmpEmails
+      });
+    } else {
+      const newEvent: GoogleCalendarEvent = {
+        id: `evt-${Date.now()}`,
+        summary: formSummary.trim(),
+        description: formDescription.trim(),
+        location: formLocation.trim(),
+        start: { dateTime: startDateTime, timeZone: 'Asia/Taipei' },
+        end: { dateTime: endDateTime, timeZone: 'Asia/Taipei' },
+        category: formCategory,
+        creator: {
+          displayName: currentEmployee.name,
+          email: currentEmployee.email
+        },
+        attendees: selectedEmpEmails.map((email) => {
+          const emp = employees.find((e) => e.email === email);
+          return {
+            email,
+            displayName: emp ? `${emp.name} (${emp.title})` : email
+          };
+        })
+      };
 
-    // If connected to Google, attempt real API creation
-    if (accessToken) {
-      try {
-        const created = await createGoogleCalendarEvent({
-          summary: newEvent.summary,
-          description: newEvent.description,
-          location: newEvent.location,
-          startDateTime,
-          endDateTime,
-          attendeeEmails: selectedEmpEmails
-        });
-        setEvents((prev) => [created, ...prev]);
+      if (accessToken) {
+        try {
+          const created = await createGoogleCalendarEvent({
+            summary: newEvent.summary,
+            description: newEvent.description,
+            location: newEvent.location,
+            startDateTime,
+            endDateTime,
+            attendeeEmails: selectedEmpEmails
+          });
+          setLocalEvents((prev) => [created, ...prev]);
+          onAddToast({
+            type: 'success',
+            title: '已同步發布至 Google 日曆',
+            message: `【${newEvent.summary}】已成功寫入事務所 Google 日曆並寄送邀請。`
+          });
+        } catch (err: any) {
+          console.error('Create on Google failed, falling back to local:', err);
+          setLocalEvents((prev) => [newEvent, ...prev]);
+          onAddToast({
+            type: 'warning',
+            title: '本機已儲存 (Google API 回傳提醒)',
+            message: err.message || '已儲存於系統行程表。'
+          });
+        }
+      } else {
+        setLocalEvents((prev) => [newEvent, ...prev]);
         onAddToast({
           type: 'success',
-          title: '已同步發布至 Google 日曆',
-          message: `【${newEvent.summary}】已成功寫入事務所 Google 日曆並寄送邀請。`
-        });
-      } catch (err: any) {
-        console.error('Create on Google failed, falling back to local:', err);
-        setEvents((prev) => [newEvent, ...prev]);
-        onAddToast({
-          type: 'warning',
-          title: '本機已儲存 (Google API 回傳提醒)',
-          message: err.message || '已儲存於系統行程表。'
+          title: '已新增事務所行程',
+          message: `【${newEvent.summary}】已成功建立。`
         });
       }
-    } else {
-      setEvents((prev) => [newEvent, ...prev]);
-      onAddToast({
-        type: 'success',
-        title: '已新增事務所行程',
-        message: `【${newEvent.summary}】已成功建立。`
-      });
     }
 
     soundManager.playSuccessChime();
     setIsSubmitting(false);
     setIsModalOpen(false);
-    // Reset form
     setFormSummary('');
     setFormDescription('');
   };
@@ -258,6 +302,11 @@ export const OfficeCalendar: React.FC<OfficeCalendarProps> = ({
     if (!window.confirm(`確定要刪除行程「${summary}」嗎？`)) return;
     soundManager.playClick();
 
+    if (propOnDeleteEvent) {
+      await propOnDeleteEvent(eventId, summary);
+      return;
+    }
+
     if (accessToken && !eventId.startsWith('evt-')) {
       try {
         await deleteGoogleCalendarEvent(eventId);
@@ -266,7 +315,7 @@ export const OfficeCalendar: React.FC<OfficeCalendarProps> = ({
       }
     }
 
-    setEvents((prev) => prev.filter((e) => e.id !== eventId));
+    setLocalEvents((prev) => prev.filter((e) => e.id !== eventId));
     onAddToast({
       type: 'info',
       title: '已移除行程',

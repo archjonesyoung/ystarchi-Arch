@@ -1,8 +1,28 @@
 import React, { useState } from 'react';
 import { Employee, AttendanceRecord, AttendanceStatus, ToastMessage, GoogleCalendarEvent } from '../types';
-import { Clock, Users, UserCheck, CalendarOff, FileCheck2, Phone, Sparkles, Check, AlertCircle, CalendarCheck, ArrowRight, MapPin, HardHat, Landmark } from 'lucide-react';
+import {
+  Clock,
+  Users,
+  UserCheck,
+  CalendarOff,
+  FileCheck2,
+  Phone,
+  Sparkles,
+  Check,
+  AlertCircle,
+  CalendarCheck,
+  ArrowRight,
+  MapPin,
+  RefreshCw,
+  Plus,
+  ExternalLink,
+  LogIn,
+  LogOut,
+  X
+} from 'lucide-react';
 import { soundManager } from '../utils/audio';
-import { SAMPLE_OFFICE_EVENTS } from '../services/googleCalendar';
+import { SAMPLE_OFFICE_EVENTS, getGoogleCalendarWebAddUrl } from '../services/googleCalendar';
+import { User } from 'firebase/auth';
 
 interface TodayAttendanceProps {
   employees: Employee[];
@@ -20,7 +40,16 @@ interface TodayAttendanceProps {
     day: number;
     dayOfWeek: string;
     timeStr: string;
+    fullDateStr: string;
   };
+  calendarEvents?: GoogleCalendarEvent[];
+  isCalendarLoading?: boolean;
+  googleUser?: User | null;
+  lastCalendarSyncTime?: string;
+  onSyncCalendar?: () => void;
+  onGoogleLogin?: () => void;
+  onGoogleLogout?: () => void;
+  onCreateCalendarEvent?: (eventData: any) => Promise<any>;
 }
 
 export const TodayAttendance: React.FC<TodayAttendanceProps> = ({
@@ -32,77 +61,107 @@ export const TodayAttendance: React.FC<TodayAttendanceProps> = ({
   onClockOut,
   onAddToast,
   onNavigateTab,
-  timeInfo
+  timeInfo,
+  calendarEvents = [],
+  isCalendarLoading = false,
+  googleUser = null,
+  lastCalendarSyncTime = '剛剛',
+  onSyncCalendar,
+  onGoogleLogin,
+  onGoogleLogout,
+  onCreateCalendarEvent
 }) => {
   const [selectedSimTime, setSelectedSimTime] = useState<string>('now');
 
-  // Load calendar events
-  const todayEvents: GoogleCalendarEvent[] = (() => {
-    try {
-      const saved = localStorage.getItem('yang_arch_calendar_events');
-      const all: GoogleCalendarEvent[] = saved ? JSON.parse(saved) : SAMPLE_OFFICE_EVENTS;
-      const today = new Date();
-      return all.filter((e) => {
-        const raw = e.start.dateTime || e.start.date;
-        if (!raw) return false;
-        const d = new Date(raw);
-        return (
-          d.getFullYear() === today.getFullYear() &&
-          d.getMonth() === today.getMonth() &&
-          d.getDate() === today.getDate()
-        );
-      });
-    } catch {
-      return SAMPLE_OFFICE_EVENTS.slice(0, 3);
-    }
-  })();
+  // Quick Add Event Modal State
+  const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
+  const [quickSummary, setQuickSummary] = useState('');
+  const [quickDate, setQuickDate] = useState(timeInfo.fullDateStr || new Date().toISOString().split('T')[0]);
+  const [quickStartTime, setQuickStartTime] = useState('10:00');
+  const [quickEndTime, setQuickEndTime] = useState('11:30');
+  const [quickLocation, setQuickLocation] = useState('事務所第一會議室');
+  const [quickCategory, setQuickCategory] = useState<'meeting' | 'inspection' | 'review' | 'deadline' | 'internal'>('meeting');
+  const [quickSelectedEmails, setQuickSelectedEmails] = useState<string[]>([currentEmployee.email]);
+  const [isSubmittingEvent, setIsSubmittingEvent] = useState(false);
 
-  // Stats calculation
+  // Filter Today's Calendar Events
+  const allEvents = calendarEvents.length > 0 ? calendarEvents : SAMPLE_OFFICE_EVENTS;
+  const today = new Date();
+  const todayEvents: GoogleCalendarEvent[] = allEvents.filter((e) => {
+    const raw = e.start.dateTime || e.start.date;
+    if (!raw) return false;
+    const d = new Date(raw);
+    return (
+      d.getFullYear() === today.getFullYear() &&
+      d.getMonth() === today.getMonth() &&
+      d.getDate() === today.getDate()
+    );
+  });
+
+  // Helper to get an employee's attendance record for TODAY
+  const getEmpTodayRecord = (empId: number) => {
+    return attendanceRecords.find(
+      (r) => r.empId === empId && (r.date === timeInfo.fullDateStr || r.id === `att-${empId}-today`)
+    );
+  };
+
+  // Stats calculation (strictly based on the 6 staff members' today status)
   const totalStaff = employees.length; // 6
-  const clockedInCount = attendanceRecords.filter(
-    (r) => r.status === '已上班' || r.status === '遲到上班' || r.status === '已下班'
+  const todayStaffStatuses = employees.map((emp) => {
+    const rec = getEmpTodayRecord(emp.id);
+    return {
+      empId: emp.id,
+      record: rec,
+      status: rec ? rec.status : '未打卡'
+    };
+  });
+
+  const clockedInCount = todayStaffStatuses.filter(
+    ({ status }) => status === '已上班' || status === '遲到上班' || status === '已下班'
   ).length;
-  const onLeaveCount = attendanceRecords.filter((r) => r.status === '請假中' || r.status === '出差中').length;
+  const onLeaveCount = todayStaffStatuses.filter(
+    ({ status }) => status === '請假中' || status === '出差中'
+  ).length;
 
   const getStatusBadge = (status: AttendanceStatus, isLate?: boolean) => {
     switch (status) {
       case '已上班':
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
             已上班 (準時)
           </span>
         );
       case '遲到上班':
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200">
             <span className="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
             遲到上班
           </span>
         );
       case '已下班':
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">
             <Check className="w-3 h-3" />
             已下班
           </span>
         );
       case '請假中':
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
             <CalendarOff className="w-3 h-3" />
             請假中
           </span>
         );
       case '出差中':
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-purple-50 text-purple-700 border border-purple-200">
-            出差/工地現勘
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-purple-50 text-purple-700 border border-purple-200">
+            出差/現場會勘
           </span>
         );
       default:
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200">
             尚未打卡
           </span>
         );
@@ -122,6 +181,53 @@ export const TodayAttendance: React.FC<TodayAttendanceProps> = ({
     if (selectedSimTime === 'ot') customTime = '20:30:00';
 
     onClockOut(emp.id, customTime);
+  };
+
+  const handleQuickAddSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quickSummary.trim()) {
+      onAddToast({
+        type: 'warning',
+        title: '請輸入行程主旨',
+        message: '例如：【大安住宅案】第三次業主設計進度會議'
+      });
+      return;
+    }
+
+    setIsSubmittingEvent(true);
+    try {
+      const startDateTime = new Date(`${quickDate}T${quickStartTime}:00`).toISOString();
+      const endDateTime = new Date(`${quickDate}T${quickEndTime}:00`).toISOString();
+
+      if (onCreateCalendarEvent) {
+        await onCreateCalendarEvent({
+          summary: quickSummary.trim(),
+          description: `建立人員：${currentEmployee.name} (${currentEmployee.title})\n類別：${
+            quickCategory === 'inspection'
+              ? '工務會勘'
+              : quickCategory === 'review'
+              ? '都審審查'
+              : quickCategory === 'deadline'
+              ? '出圖期限'
+              : quickCategory === 'internal'
+              ? '內部評圖'
+              : '業主會議'
+          }`,
+          location: quickLocation.trim(),
+          startDateTime,
+          endDateTime,
+          attendeeEmails: quickSelectedEmails
+        });
+      }
+
+      setIsQuickAddOpen(false);
+      setQuickSummary('');
+      setQuickLocation('事務所第一會議室');
+    } catch (err: any) {
+      console.error(err);
+    } finally {
+      setIsSubmittingEvent(false);
+    }
   };
 
   return (
@@ -152,7 +258,7 @@ export const TodayAttendance: React.FC<TodayAttendanceProps> = ({
               <button
                 type="button"
                 onClick={() => setSelectedSimTime('now')}
-                className={`text-xs px-2.5 py-1 rounded border transition ${
+                className={`text-xs px-2.5 py-1 rounded border transition cursor-pointer ${
                   selectedSimTime === 'now'
                     ? 'bg-amber-500 text-slate-950 font-bold border-amber-400'
                     : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
@@ -163,7 +269,7 @@ export const TodayAttendance: React.FC<TodayAttendanceProps> = ({
               <button
                 type="button"
                 onClick={() => setSelectedSimTime('early')}
-                className={`text-xs px-2.5 py-1 rounded border transition ${
+                className={`text-xs px-2.5 py-1 rounded border transition cursor-pointer ${
                   selectedSimTime === 'early'
                     ? 'bg-emerald-500 text-slate-950 font-bold border-emerald-400'
                     : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
@@ -174,7 +280,7 @@ export const TodayAttendance: React.FC<TodayAttendanceProps> = ({
               <button
                 type="button"
                 onClick={() => setSelectedSimTime('late')}
-                className={`text-xs px-2.5 py-1 rounded border transition ${
+                className={`text-xs px-2.5 py-1 rounded border transition cursor-pointer ${
                   selectedSimTime === 'late'
                     ? 'bg-rose-500 text-white font-bold border-rose-400'
                     : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
@@ -185,7 +291,7 @@ export const TodayAttendance: React.FC<TodayAttendanceProps> = ({
               <button
                 type="button"
                 onClick={() => setSelectedSimTime('ot')}
-                className={`text-xs px-2.5 py-1 rounded border transition ${
+                className={`text-xs px-2.5 py-1 rounded border transition cursor-pointer ${
                   selectedSimTime === 'ot'
                     ? 'bg-purple-500 text-white font-bold border-purple-400'
                     : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
@@ -225,9 +331,9 @@ export const TodayAttendance: React.FC<TodayAttendanceProps> = ({
             <span className="text-3xl font-bold text-emerald-600 font-mono">{clockedInCount}</span>
             <span className="text-xs text-slate-500">/ {totalStaff} 人到勤</span>
           </div>
-          <div className="w-full bg-slate-100 rounded-full h-1.5 mt-2">
+          <div className="w-full bg-slate-100 h-1.5 rounded-full mt-2 overflow-hidden">
             <div
-              className="bg-emerald-500 h-1.5 rounded-full transition-all duration-500"
+              className="bg-emerald-500 h-full rounded-full transition-all duration-500"
               style={{ width: `${(clockedInCount / totalStaff) * 100}%` }}
             ></div>
           </div>
@@ -264,39 +370,105 @@ export const TodayAttendance: React.FC<TodayAttendanceProps> = ({
 
       {/* Today's Google Calendar Agenda Highlight Strip */}
       <div className="bg-white rounded-2xl p-5 border border-amber-200/90 shadow-sm bg-gradient-to-r from-amber-50/40 via-white to-amber-50/20">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
-          <div className="flex items-center gap-2">
-            <div className="p-1.5 rounded-lg bg-amber-500 text-slate-950">
-              <CalendarCheck className="w-4 h-4" />
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-100">
+          <div className="flex items-center gap-3">
+            <div className="p-2 rounded-xl bg-amber-500 text-slate-950 shadow-sm">
+              <CalendarCheck className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <span>今日事務所 Google 行程動態</span>
-                <span className="text-xs font-normal text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full font-mono font-bold">
-                  {todayEvents.length} 項
+              <div className="flex items-center gap-2">
+                <h3 className="text-base font-bold text-slate-900">
+                  今日事務所 Google 日曆行程動態
+                </h3>
+                <span className="text-xs font-bold text-amber-800 bg-amber-100 px-2.5 py-0.5 rounded-full font-mono">
+                  {todayEvents.length} 項排程
                 </span>
-              </h3>
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5">
+                即時同步建築師公務、建照都審審查與工地會勘日程 (最後更新：{lastCalendarSyncTime})
+              </p>
             </div>
           </div>
 
-          {onNavigateTab && (
+          {/* Actions & Connection controls */}
+          <div className="flex flex-wrap items-center gap-2">
+            {googleUser ? (
+              <div className="inline-flex items-center gap-2 bg-emerald-50 text-emerald-800 border border-emerald-200 px-3 py-1.5 rounded-xl text-xs">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                <span className="font-medium truncate max-w-[160px]">
+                  {googleUser.email || googleUser.displayName || 'Google 日曆已連線'}
+                </span>
+                {onSyncCalendar && (
+                  <button
+                    onClick={() => {
+                      onSyncCalendar();
+                      soundManager.playClick();
+                    }}
+                    disabled={isCalendarLoading}
+                    title="立即重新整理 Google 日曆"
+                    className="p-1 hover:bg-emerald-100 rounded-md transition text-emerald-700 cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isCalendarLoading ? 'animate-spin' : ''}`} />
+                  </button>
+                )}
+                {onGoogleLogout && (
+                  <button
+                    onClick={onGoogleLogout}
+                    title="中斷 Google 連線"
+                    className="p-1 hover:bg-emerald-100 rounded-md transition text-slate-500 hover:text-rose-600 cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-slate-500 hidden sm:inline">本機排程範本</span>
+                {onGoogleLogin && (
+                  <button
+                    onClick={onGoogleLogin}
+                    disabled={isCalendarLoading}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50 hover:border-amber-400 transition shadow-xs cursor-pointer"
+                  >
+                    <LogIn className="w-3.5 h-3.5 text-amber-600" />
+                    <span>登入 Google 帳號同步</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Quick Add Event Button */}
             <button
-              id="btn-goto-calendar-from-today"
               onClick={() => {
-                onNavigateTab('calendar');
+                setIsQuickAddOpen(true);
                 soundManager.playClick();
               }}
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-700 hover:text-amber-800 transition cursor-pointer self-start sm:self-auto"
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-500 text-slate-950 text-xs font-bold hover:bg-amber-400 transition shadow-xs cursor-pointer"
             >
-              <span>查看完整行事曆與會勘排程</span>
-              <ArrowRight className="w-3.5 h-3.5" />
+              <Plus className="w-3.5 h-3.5" />
+              <span>新增行程</span>
             </button>
-          )}
+
+            {/* Go to full calendar */}
+            {onNavigateTab && (
+              <button
+                id="btn-goto-calendar-from-today"
+                onClick={() => {
+                  onNavigateTab('calendar');
+                  soundManager.playClick();
+                }}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 transition shadow-xs cursor-pointer"
+              >
+                <span>完整行事曆</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </div>
 
         {todayEvents.length > 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 mt-3">
-            {todayEvents.slice(0, 3).map((evt) => {
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 mt-4">
+            {todayEvents.map((evt) => {
               const s = evt.start.dateTime ? new Date(evt.start.dateTime) : null;
               const e = evt.end.dateTime ? new Date(evt.end.dateTime) : null;
               const timeStr = s
@@ -305,43 +477,245 @@ export const TodayAttendance: React.FC<TodayAttendanceProps> = ({
                   }`
                 : '全天行程';
 
+              const webAddUrl = s && e ? getGoogleCalendarWebAddUrl({
+                summary: evt.summary,
+                description: evt.description,
+                location: evt.location,
+                startDateTime: s.toISOString(),
+                endDateTime: e.toISOString()
+              }) : 'https://calendar.google.com';
+
               return (
                 <div
                   key={evt.id}
-                  className="bg-white/80 backdrop-blur-sm p-3 rounded-xl border border-slate-200/80 shadow-xs hover:border-amber-400 transition text-xs"
+                  className="bg-white/90 backdrop-blur-sm p-4 rounded-xl border border-slate-200 shadow-xs hover:border-amber-400 hover:shadow-md transition flex flex-col justify-between"
                 >
-                  <div className="flex items-center justify-between gap-1 mb-1.5">
-                    <span className="font-mono text-amber-700 font-bold text-[11px] flex items-center gap-1">
-                      <Clock className="w-3 h-3 text-amber-600" />
-                      {timeStr}
-                    </span>
-                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 font-medium">
-                      {evt.category === 'inspection'
-                        ? '工務會勘'
-                        : evt.category === 'review'
-                        ? '都審審查'
-                        : evt.category === 'deadline'
-                        ? '出圖期限'
-                        : '業主會議'}
-                    </span>
+                  <div>
+                    <div className="flex items-center justify-between gap-1 mb-2">
+                      <span className="font-mono text-amber-700 font-bold text-xs flex items-center gap-1">
+                        <Clock className="w-3.5 h-3.5 text-amber-600" />
+                        {timeStr}
+                      </span>
+                      <span
+                        className={`text-[10px] px-2 py-0.5 rounded-md font-bold ${
+                          evt.category === 'inspection'
+                            ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                            : evt.category === 'review'
+                            ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                            : evt.category === 'deadline'
+                            ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                            : evt.category === 'internal'
+                            ? 'bg-purple-50 text-purple-700 border border-purple-200'
+                            : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        }`}
+                      >
+                        {evt.category === 'inspection'
+                          ? '工務會勘'
+                          : evt.category === 'review'
+                          ? '都審審查'
+                          : evt.category === 'deadline'
+                          ? '出圖期限'
+                          : evt.category === 'internal'
+                          ? '內部評圖'
+                          : '業主會議'}
+                      </span>
+                    </div>
+
+                    <h5 className="font-bold text-slate-900 text-sm line-clamp-2 mb-1.5">
+                      {evt.summary}
+                    </h5>
+
+                    {evt.location && (
+                      <div className="text-xs text-slate-600 flex items-center gap-1.5 mb-2">
+                        <MapPin className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                        <span className="truncate">{evt.location}</span>
+                      </div>
+                    )}
+
+                    {evt.description && (
+                      <p className="text-[11px] text-slate-500 line-clamp-2 mb-2 bg-slate-50/80 p-2 rounded-lg border border-slate-100">
+                        {evt.description}
+                      </p>
+                    )}
                   </div>
 
-                  <h5 className="font-bold text-slate-900 line-clamp-1 mb-1">{evt.summary}</h5>
-
-                  {evt.location && (
-                    <div className="text-[11px] text-slate-500 flex items-center gap-1 line-clamp-1">
-                      <MapPin className="w-3 h-3 text-rose-500 shrink-0" />
-                      <span className="truncate">{evt.location}</span>
+                  <div className="pt-2 mt-2 border-t border-slate-100 flex items-center justify-between text-[11px]">
+                    <div className="flex items-center gap-1 text-slate-400">
+                      <Users className="w-3 h-3 text-slate-400" />
+                      <span>{evt.attendees && evt.attendees.length > 0 ? `${evt.attendees.length} 位參與同仁` : '全所同仁'}</span>
                     </div>
-                  )}
+
+                    <a
+                      href={evt.htmlLink || webAddUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-amber-700 hover:text-amber-800 font-semibold cursor-pointer"
+                    >
+                      <span>Google 日曆</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
                 </div>
               );
             })}
           </div>
         ) : (
-          <p className="text-xs text-slate-500 mt-2">今日目前無排定外部會議或工地會勘。</p>
+          <div className="text-center py-6 bg-slate-50/60 rounded-xl border border-dashed border-slate-200 mt-3">
+            <p className="text-xs text-slate-500">今日目前無排定外部會議或工地會勘。</p>
+            <p className="text-[11px] text-slate-400 mt-1">
+              可點擊上方「新增行程」或「登入 Google 帳號同步」從 Google 日曆拉取最新資料。
+            </p>
+          </div>
         )}
       </div>
+
+      {/* Quick Add Event Modal */}
+      {isQuickAddOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-100">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 bg-amber-500 rounded-xl text-slate-950">
+                  <CalendarCheck className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-slate-900 text-base">快速新增事務所行程 (同步 Google 日曆)</h3>
+                  <p className="text-xs text-slate-500">安排會議、工地會勘、都審審查或出圖期限</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setIsQuickAddOpen(false)}
+                className="p-1 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleQuickAddSubmit} className="mt-4 space-y-4 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  行程主題 / 專案名稱 <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="例如：【大安住宅案】第三次業主設計方案簡報"
+                  value={quickSummary}
+                  onChange={(e) => setQuickSummary(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-slate-800 text-xs focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">行程類別</label>
+                  <select
+                    value={quickCategory}
+                    onChange={(e) => setQuickCategory(e.target.value as any)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-slate-800 text-xs bg-white focus:outline-none focus:border-amber-500"
+                  >
+                    <option value="meeting">業主簡報 / 設計會議</option>
+                    <option value="inspection">工務會勘 / 現場查驗</option>
+                    <option value="review">都審 / 建照法令審查</option>
+                    <option value="deadline">出圖期限 / 建照掛號</option>
+                    <option value="internal">內部評圖 / 週會檢討</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">行程日期</label>
+                  <input
+                    type="date"
+                    value={quickDate}
+                    onChange={(e) => setQuickDate(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-slate-800 text-xs focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">開始時間</label>
+                  <input
+                    type="time"
+                    value={quickStartTime}
+                    onChange={(e) => setQuickStartTime(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-slate-800 text-xs font-mono focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">結束時間</label>
+                  <input
+                    type="time"
+                    value={quickEndTime}
+                    onChange={(e) => setQuickEndTime(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-slate-800 text-xs font-mono focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">地點 / 線上視訊連結</label>
+                <input
+                  type="text"
+                  value={quickLocation}
+                  onChange={(e) => setQuickLocation(e.target.value)}
+                  placeholder="例如：事務所第一會議室 / 台北市都發局 602 會議室"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-slate-800 text-xs focus:outline-none focus:border-amber-500"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">參與同仁</label>
+                <div className="grid grid-cols-3 gap-2 p-2.5 bg-slate-50 rounded-xl border border-slate-200">
+                  {employees.map((emp) => {
+                    const isChecked = quickSelectedEmails.includes(emp.email);
+                    return (
+                      <label
+                        key={emp.id}
+                        className={`flex items-center gap-1.5 p-1.5 rounded-lg cursor-pointer transition select-none ${
+                          isChecked ? 'bg-amber-100/70 text-amber-900 font-bold' : 'hover:bg-slate-100 text-slate-700'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setQuickSelectedEmails((prev) => [...prev, emp.email]);
+                            } else {
+                              setQuickSelectedEmails((prev) => prev.filter((em) => em !== emp.email));
+                            }
+                          }}
+                          className="rounded text-amber-600 focus:ring-amber-500 w-3.5 h-3.5"
+                        />
+                        <span className="text-[11px] truncate">{emp.name}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsQuickAddOpen(false)}
+                  className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 font-semibold transition cursor-pointer"
+                >
+                  取消
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmittingEvent}
+                  className="px-5 py-2 rounded-xl bg-amber-500 text-slate-950 font-bold hover:bg-amber-400 transition shadow-sm disabled:opacity-50 cursor-pointer"
+                >
+                  {isSubmittingEvent ? '同步儲存中...' : '確認建立並同步'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* 6 Member Punch Cards Grid */}
       <div>
@@ -359,7 +733,7 @@ export const TodayAttendance: React.FC<TodayAttendanceProps> = ({
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {employees.map((emp) => {
-            const record = attendanceRecords.find((r) => r.empId === emp.id);
+            const record = getEmpTodayRecord(emp.id);
             const status = record ? record.status : '未打卡';
             const clockInTime = record?.clockIn;
             const clockOutTime = record?.clockOut;
@@ -393,6 +767,7 @@ export const TodayAttendance: React.FC<TodayAttendanceProps> = ({
                     <img
                       src={emp.avatar}
                       alt={emp.name}
+                      referrerPolicy="no-referrer"
                       className="w-13 h-13 rounded-xl object-cover border border-slate-200 shadow-sm shrink-0"
                     />
                     <div className="flex-1 min-w-0">

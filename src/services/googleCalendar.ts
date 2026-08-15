@@ -119,6 +119,30 @@ export const inferEventCategory = (
 };
 
 /**
+ * Generate a direct web URL to add/view an event in Google Calendar web interface
+ */
+export const getGoogleCalendarWebAddUrl = (event: {
+  summary: string;
+  description?: string;
+  location?: string;
+  startDateTime: string;
+  endDateTime: string;
+}): string => {
+  const formatTime = (iso: string) => {
+    return new Date(iso).toISOString().replace(/-|:|\.\d+/g, '');
+  };
+  const dates = `${formatTime(event.startDateTime)}/${formatTime(event.endDateTime)}`;
+  const params = new URLSearchParams({
+    action: 'TEMPLATE',
+    text: event.summary,
+    dates,
+    details: event.description || '',
+    location: event.location || ''
+  });
+  return `https://calendar.google.com/calendar/render?${params.toString()}`;
+};
+
+/**
  * Fetch events from user's primary Google Calendar
  */
 export const fetchGoogleCalendarEvents = async (options?: {

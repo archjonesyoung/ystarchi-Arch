@@ -21,9 +21,15 @@ provider.setCustomParameters({
   prompt: 'select_account'
 });
 
-// In-memory token management
+// Token management with session persistence
 let isSigningIn = false;
-let cachedAccessToken: string | null = null;
+let cachedAccessToken: string | null = (() => {
+  try {
+    return sessionStorage.getItem('yang_arch_google_access_token');
+  } catch {
+    return null;
+  }
+})();
 let cachedUser: User | null = null;
 
 export const initAuth = (
@@ -33,15 +39,18 @@ export const initAuth = (
   return onAuthStateChanged(auth, async (user: User | null) => {
     cachedUser = user;
     if (user) {
-      if (cachedAccessToken) {
-        if (onAuthSuccess) onAuthSuccess(user, cachedAccessToken);
+      const storedToken = cachedAccessToken || sessionStorage.getItem('yang_arch_google_access_token');
+      if (storedToken) {
+        cachedAccessToken = storedToken;
+        if (onAuthSuccess) onAuthSuccess(user, storedToken);
       } else if (!isSigningIn) {
-        // User is logged into Firebase Auth session but token was reset or page reloaded
-        // Token will be acquired upon user prompt or sign-in click
         if (onAuthFailure) onAuthFailure();
       }
     } else {
       cachedAccessToken = null;
+      try {
+        sessionStorage.removeItem('yang_arch_google_access_token');
+      } catch {}
       if (onAuthFailure) onAuthFailure();
     }
   });
@@ -58,6 +67,9 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string 
 
     cachedAccessToken = credential.accessToken;
     cachedUser = result.user;
+    try {
+      sessionStorage.setItem('yang_arch_google_access_token', credential.accessToken);
+    } catch {}
     return { user: result.user, accessToken: cachedAccessToken };
   } catch (error: any) {
     console.error('Google Sign In Error:', error);
@@ -68,15 +80,26 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string 
 };
 
 export const getAccessToken = async (): Promise<string | null> => {
-  return cachedAccessToken;
+  if (cachedAccessToken) return cachedAccessToken;
+  try {
+    const token = sessionStorage.getItem('yang_arch_google_access_token');
+    if (token) {
+      cachedAccessToken = token;
+      return token;
+    }
+  } catch {}
+  return null;
 };
 
 export const getCachedUser = (): User | null => {
-  return cachedUser;
+  return cachedUser || auth.currentUser;
 };
 
 export const logoutGoogle = async () => {
   await signOut(auth);
   cachedAccessToken = null;
   cachedUser = null;
+  try {
+    sessionStorage.removeItem('yang_arch_google_access_token');
+  } catch {}
 };
