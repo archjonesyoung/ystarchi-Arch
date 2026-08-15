@@ -26,11 +26,27 @@ let isSigningIn = false;
 let cachedAccessToken: string | null = null;
 let cachedUser: User | null = null;
 
+// 授權白名單檢查：僅允許事務所帳號 (ystarchi) 與建築師帳號 (archjonesyoung)
+export const isAuthorizedGoogleAccount = (email: string | null | undefined): boolean => {
+  if (!email) return false;
+  const lower = email.toLowerCase();
+  return lower.includes('ystarchi') || lower.includes('archjonesyoung');
+};
+
 export const initAuth = (
   onAuthSuccess?: (user: User, token: string) => void,
   onAuthFailure?: () => void
 ) => {
   return onAuthStateChanged(auth, async (user: User | null) => {
+    if (user && !isAuthorizedGoogleAccount(user.email)) {
+      console.warn(`[Auth] 非授權帳號 (${user.email})，自動登出中...`);
+      await signOut(auth);
+      cachedAccessToken = null;
+      cachedUser = null;
+      if (onAuthFailure) onAuthFailure();
+      return;
+    }
+
     cachedUser = user;
     if (user) {
       if (cachedAccessToken) {
@@ -51,6 +67,15 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string 
   try {
     isSigningIn = true;
     const result = await signInWithPopup(auth, provider);
+    
+    // 檢查登入者的 Email 是否在事務所授權白名單內
+    if (!isAuthorizedGoogleAccount(result.user.email)) {
+      await signOut(auth);
+      cachedAccessToken = null;
+      cachedUser = null;
+      throw new Error(`非事務所授權帳號（登入信箱：${result.user.email || '未知'}）。\n系統僅限事務所帳號 (ystarchi) 與建築師帳號 (archjonesyoung) 存取。`);
+    }
+
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (!credential?.accessToken) {
       throw new Error('未取得 Google OAuth 存取權杖 (Access Token)');
@@ -80,3 +105,4 @@ export const logoutGoogle = async () => {
   cachedAccessToken = null;
   cachedUser = null;
 };
+
