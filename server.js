@@ -41,13 +41,26 @@ function getNetworkAddresses() {
 }
 
 function openBrowser(port) {
-  const startCmd = process.platform === 'win32' ? `start http://localhost:${port}` : `open http://localhost:${port}`;
-  exec(startCmd, (err) => {
-    if (err) {
-      console.log(`請手動於瀏覽器開啟: http://localhost:${port}`);
-    }
-  });
+  const url = `http://localhost:${port}`;
+  if (process.platform === 'win32') {
+    exec(`start "" "${url}"`, (err) => {
+      if (err) {
+        const chrome = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+        const edge = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
+        if (fs.existsSync(chrome)) {
+          exec(`"${chrome}" "${url}"`);
+        } else if (fs.existsSync(edge)) {
+          exec(`"${edge}" "${url}"`);
+        } else {
+          console.log(`請於瀏覽器網址列輸入: ${url}`);
+        }
+      }
+    });
+  } else {
+    exec(`open "${url}"`);
+  }
 }
+
 
 const server = app.listen(PORT, '0.0.0.0', () => {
   const localIps = getNetworkAddresses();
