@@ -1,0 +1,6 @@
+{
+  "name": "楊士騰建築師事務所 - 綜合行政管理系統",
+  "description": "專為楊士騰建築師事務所打造之出勤打卡、Google 日曆事務所行程同步、請假加班、主管簽核、考勤報表與美食團購點餐管理系統",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
